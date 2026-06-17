@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>INK ESCAPE</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Architects+Daughter&display=swap');
+        body { margin: 0; overflow: hidden; background: #fdfaf0; font-family: 'Architects Daughter', cursive; user-select: none; touch-action: none; }
+        canvas { display: block; }
+        #ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+        .menu-screen { 
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); 
+            background: #fff; padding: 25px; border: 5px solid #222; 
+            box-shadow: 15px 15px 0px #222; pointer-events: auto; width: 90%; max-width: 500px; text-align: center;
+            border-radius: 5px; z-index: 100;
+        }
+        h1 { font-size: 3.5rem; margin: 0; color: #222; text-shadow: 2px 2px #ff4444; }
+        .btn {
+            background: #fff; border: 3px solid #222; padding: 12px; font-size: 1.2rem;
+            font-family: 'Architects Daughter', cursive; cursor: pointer; transition: 0.1s; 
+            margin: 5px; display: inline-block; width: 90%; box-shadow: 6px 6px 0px #222; font-weight: 900;
+        }
+        .btn:disabled { background: #eee; color: #aaa; cursor: not-allowed; box-shadow: 2px 2px 0px #222; opacity: 0.5; }
+        .btn:hover:not(:disabled) { transform: translate(-2px, -2px); box-shadow: 8px 8px 0px #222; background: #fff5d7; }
+        .stats { 
+            position: absolute; top: 20px; left: 20px; font-size: 16px; color: #222; 
+            background: #fff; padding: 10px; border: 3px solid #222; box-shadow: 4px 4px 0px #222;
+        }
+        .fuel-wrap { width: 150px; height: 15px; border: 2px solid #222; background: #333; margin-top: 5px; }
+        #fuelFill { width: 100%; height: 100%; background: #00ff00; }
+        .hidden { display: none !important; }
+        #mathInput { font-size: 2rem; width: 80%; text-align: center; border: 3px solid #222; margin: 15px 0; font-family: 'Architects Daughter'; pointer-events: auto; }
+        #timerBox { font-size: 3rem; color: #d00; font-weight: bold; }
+        #levelGrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 15px 0; max-height: 200px; overflow-y: auto; padding: 5px; pointer-events: auto;}
+        #subText { font-weight: bold; color: #555; min-height: 1.5em; margin: 10px 0; }
+        
+        #mobileControls {
+            position: absolute; bottom: 30px; left: 0; width: 100%;
+            display: flex; justify-content: space-between; padding: 0 25px;
+            box-sizing: border-box; pointer-events: none; z-index: 1000;
+        }
+        .touch-btn {
+            width: 80px; height: 80px; background: #fff; border: 4px solid #222;
+            box-shadow: 6px 6px 0 #222; display: flex; align-items: center; justify-content: center;
+            font-weight: bold; font-size: 3rem; pointer-events: auto; touch-action: none;
+            border-radius: 12px;
+        }
+        .touch-btn:active { transform: translate(3px, 3px); box-shadow: 2px 2px 0 #222; background: #f0f0f0; }
+        .right-group { display: flex; gap: 20px; }
+
+        @media (min-width: 1025px) { .mobile-only { display: none !important; } }
+    </style>
+</head>
+<body>
+
+<div id="ui">
+    <canvas id="gameCanvas"></canvas>
+    <div id="hud" class="stats hidden">
+        <strong>LVL <span id="curLvlDisp">1</span></strong> | Goal: <span id="goalDisp">15000</span>m<br>
+        Dist: <span id="dist">0</span>m
+        <div class="fuel-wrap"><div id="fuelFill"></div></div>
+    </div>
+    
+    <div id="mainMenu" class="menu-screen">
+        <h1>INK ESCAPE</h1>
+        <p id="subText">INITIALIZING MISSIONS...</p>
+        <button class="btn" id="startBtn">START RUN</button><br>
+        <button class="btn" id="lvlMenuBtn">SELECT LEVEL</button>
+    </div>
+
+    <div id="levelMenu" class="menu-screen hidden">
+        <h2>SELECT LEVEL</h2>
+        <div id="levelGrid"></div>
+        <button class="btn" id="lvlBackBtn" style="width:120px">BACK</button>
+    </div>
+
+    <div id="mathPrompt" class="menu-screen hidden">
+        <div id="timerBox">10</div>
+        <h3>ACADEMIC CHECKPOINT</h3>
+        <p id="mathQuestion" style="font-size: 1.4rem;"></p>
+        <input type="text" id="mathInput" placeholder="?" autocomplete="off" inputmode="text">
+        <button class="btn" id="mathSubmitBtn">SUBMIT</button>
+    </div>
+
+    <div id="deathScreen" class="menu-screen hidden">
+        <h1 id="deathTitle">CONSUMED</h1>
+        <button class="btn" id="retryBtn">RETRY</button>
+        <button class="btn" id="deathMenuBtn">MENU</button>
+    </div>
+
+    <div id="winScreen" class="menu-screen hidden">
+        <h1>LEVEL CLEAR</h1>
+        <button class="btn" id="nextLvlBtn">CONTINUE</button>
+        <button class="btn" id="winMenuBtn">MENU</button>
+    </div>
+
+    <div id="mobileControls" class="mobile-only hidden">
+        <div class="touch-btn" id="mJump">↑</div>
+        <div class="right-group">
+            <div class="touch-btn" id="mBack">←</div>
+            <div class="touch-btn" id="mFwd">→</div>
+        </div>
+    </div>
+</div>
+
+<script>
+(function() {
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const SALT = "SUBTONEIZ_PROTECT_2025";
+    
+    let width, height, offsetX = 0, distance = 0, gameState = 'MENU';
+    let terrain = [], fuelDrops = [], curLvl = 1, lastMilestone = 0, levelGoal = 15000;
+    let mathTime = 10, mathInterval, currentAnswer = "";
+    let boost = 0, unlockedLvl = 1, shakeAmount = 0;
+
+    let player = { x: 800, y: 0, vx: 0, vy: 0, rad: 20, fuel: 100, burn: 0.2 };
+    let monster = { x: -2500, speed: 7.0 };
+
+    const keys = {};
+    const touch = { left: false, right: false, jump: false };
+
+    const missions = [
+        "MISSION: ESCAPE THE INK",
+        "MISSION: REACH THE 15000M MARK",
+        "MISSION: OUTRUN REGRESSION",
+        "MISSION: COLLECT FUEL DEPOSITS",
+        "MISSION: SOLVE TO BOOST",
+        "MISSION: PROTECT DATA INTEGRITY"
+    ];
+    let missionIdx = 0;
+
+    const secureSave = (val) => {
+        localStorage.setItem('_ul_v4', val);
+        localStorage.setItem('_uh_v4', btoa(SALT + val));
+    };
+
+    const secureLoad = () => {
+        const val = localStorage.getItem('_ul_v4') || "1";
+        const hash = localStorage.getItem('_uh_v4');
+        return (btoa(SALT + val) === hash) ? parseInt(val) : 1;
+    };
+
+    function init() {
+        width = canvas.width = window.innerWidth;
+        height = canvas.height = window.innerHeight;
+        unlockedLvl = secureLoad();
+        
+        document.getElementById('startBtn').onclick = startGame;
+        document.getElementById('lvlMenuBtn').onclick = () => openMenu('levelMenu');
+        document.getElementById('lvlBackBtn').onclick = () => openMenu('mainMenu');
+        document.getElementById('mathSubmitBtn').onclick = checkMath;
+        document.getElementById('retryBtn').onclick = startGame;
+        document.getElementById('deathMenuBtn').onclick = () => openMenu('mainMenu');
+        document.getElementById('nextLvlBtn').onclick = nextLevel;
+        document.getElementById('winMenuBtn').onclick = () => openMenu('mainMenu');
+
+        const bind = (id, key) => {
+            const el = document.getElementById(id);
+            el.addEventListener('touchstart', e => { e.preventDefault(); touch[key] = true; });
+            el.addEventListener('touchend', e => { e.preventDefault(); touch[key] = false; });
+        };
+        bind('mJump', 'jump');
+        bind('mBack', 'left');
+        bind('mFwd', 'right');
+
+        setInterval(() => {
+            missionIdx = (missionIdx + 1) % missions.length;
+            document.getElementById('subText').innerText = missions[missionIdx];
+        }, 3000);
+
+        renderLevels();
+    }
+
+    function renderLevels() {
+        const grid = document.getElementById('levelGrid');
+        grid.innerHTML = "";
+        for(let i=1; i<=40; i++) {
+            const b = document.createElement('button');
+            b.className = 'btn'; b.style.width = 'auto'; b.innerText = i;
+            if(i > unlockedLvl) b.disabled = true;
+            b.onclick = () => { curLvl = i; openMenu('mainMenu'); };
+            grid.appendChild(b);
+        }
+    }
+
+    function openMenu(id) {
+        document.querySelectorAll('.menu-screen').forEach(m => m.classList.add('hidden'));
+        document.getElementById('mobileControls').classList.add('hidden');
+        document.getElementById(id).classList.remove('hidden');
+        if(id === 'levelMenu') renderLevels();
+    }
+
+    function startGame() {
+        gameState = 'PLAY';
+        document.getElementById('hud').classList.remove('hidden');
+        document.getElementById('mobileControls').classList.remove('hidden');
+        document.querySelectorAll('.menu-screen').forEach(m => m.classList.add('hidden'));
+        player.x = 1000; player.y = 100; player.vx = 0; player.vy = 0; player.fuel = 100;
+        monster.x = -1500; monster.speed = 7.2 + (curLvl * 0.14); 
+        distance = 0; lastMilestone = 0; boost = 0;
+        terrain = []; fuelDrops = [];
+        document.getElementById('goalDisp').innerText = levelGoal;
+        for(let i=0; i<100; i++) gen();
+    }
+
+    function gen() {
+        let step = 90;
+        let x = terrain.length * step;
+        let prevY = terrain.length > 0 ? terrain[terrain.length-1].y : height * 0.7;
+        let roughness = 50 + (curLvl * 5);
+        let newY = prevY + (Math.random()-0.5) * roughness;
+        newY = Math.max(height * 0.3, Math.min(height * 0.9, newY));
+        terrain.push({ x, y: newY });
+        if(Math.random() < 0.015) fuelDrops.push({x: x, y: newY - 100, taken: false});
+    }
+
+    function generateMath() {
+        let q = "", a = "";
+        const diff = Math.ceil(curLvl / 10);
+        if(diff === 1) {
+            let c = Math.floor(Math.random()*8)+2;
+            q = `d/dx (${c}x²)`; a = (c*2)+"x";
+        } else if(diff === 2) {
+            let m = Math.floor(Math.random()*4)+2;
+            q = `Det [[${m}, 2], [1, ${m}]]`; a = (m*m - 2).toString();
+        } else {
+            let x = Math.floor(Math.random()*10)+5;
+            q = `Solve: 5x - 20 = ${5*x-20}`; a = x.toString();
+        }
+        document.getElementById('mathQuestion').innerText = q;
+        currentAnswer = a.toLowerCase().replace(/\s/g, '');
+    }
+
+    function checkMath() {
+        let ans = document.getElementById('mathInput').value.toLowerCase().replace(/\s/g, '');
+        clearInterval(mathInterval);
+        if(ans === currentAnswer) {
+            gameState = 'PLAY';
+            document.getElementById('mathPrompt').classList.add('hidden');
+            document.getElementById('mobileControls').classList.remove('hidden');
+            boost = 250; player.fuel = Math.min(100, player.fuel + 40);
+        } else {
+            die(true);
+        }
+    }
+
+    function die(penalty = false) {
+        gameState = 'DEAD';
+        clearInterval(mathInterval);
+        if(penalty) {
+            unlockedLvl = Math.max(1, unlockedLvl - 1);
+            secureSave(unlockedLvl);
+        }
+        openMenu('deathScreen');
+        document.getElementById('deathTitle').innerText = penalty ? "REGRESSION" : "CONSUMED";
+    }
+
+    window.onkeydown = e => keys[e.code] = true;
+    window.onkeyup = e => keys[e.code] = false;
+
+    function getFloor(tx) {
+        let step = 90;
+        let idx = Math.floor(tx / step);
+        while(idx >= terrain.length - 40) gen();
+        let p1 = terrain[idx], p2 = terrain[idx+1];
+        if(!p2) return p1.y;
+        return p1.y + (p2.y - p1.y) * ((tx - p1.x) / step);
+    }
+
+    function update() {
+        if(gameState !== 'PLAY') return;
+        let r = keys['ArrowRight'] || keys['KeyD'] || touch.right;
+        let l = keys['ArrowLeft'] || keys['KeyA'] || touch.left;
+        let j = keys['Space'] || keys['ArrowUp'] || keys['KeyW'] || touch.jump;
+        if(player.fuel > 0) {
+            if(r) player.vx += 1.0;
+            if(l) player.vx -= 1.0;
+            if(j) {
+                let fY = getFloor(player.x);
+                if(player.y > fY - 50) player.vy = -15;
+            }
+        }
+        if(boost > 0) { player.vx += 2.0; boost--; }
+        if (r || l || j || Math.abs(player.vx) > 0.1) player.fuel -= player.burn;
+        player.vy += 0.8; player.vx *= 0.95;
+        player.x += player.vx; player.y += player.vy;
+        let fY = getFloor(player.x);
+        if(player.y + player.rad > fY) { player.y = fY - player.rad; player.vy = 0; }
+        monster.x += monster.speed;
+        let gap = player.x - monster.x;
+        shakeAmount = gap < 850 ? (850 - gap) / 45 : 0;
+        if(gap < 120) die(false);
+        fuelDrops.forEach(f => {
+            if(!f.taken && Math.hypot(player.x - f.x, player.y - f.y) < 70) {
+                f.taken = true; player.fuel = Math.min(100, player.fuel + 60);
+            }
+        });
+        offsetX = player.x - (width * 0.3);
+        distance = Math.floor(player.x / 10);
+        document.getElementById('dist').innerText = distance;
+        document.getElementById('curLvlDisp').innerText = curLvl;
+        document.getElementById('fuelFill').style.width = Math.max(0, player.fuel) + "%";
+        if(distance >= levelGoal) {
+            gameState = 'WIN';
+            if(curLvl === unlockedLvl) { unlockedLvl++; secureSave(unlockedLvl); }
+            openMenu('winScreen');
+        }
+        if(distance >= lastMilestone + 1000) {
+            lastMilestone = Math.floor(distance / 1000) * 1000;
+            triggerMath();
+        }
+    }
+
+    function triggerMath() {
+        gameState = 'MATH';
+        document.getElementById('mobileControls').classList.add('hidden');
+        openMenu('mathPrompt');
+        generateMath();
+        mathTime = 10;
+        document.getElementById('mathInput').value = "";
+        document.getElementById('mathInput').focus();
+        mathInterval = setInterval(() => {
+            mathTime--;
+            document.getElementById('timerBox').innerText = mathTime;
+            if(mathTime <= 0) die(true);
+        }, 1000);
+    }
+
+    function draw() {
+        ctx.fillStyle = "#fdfaf0"; ctx.fillRect(0, 0, width, height);
+        ctx.save();
+        if(shakeAmount > 0) ctx.translate((Math.random()-0.5)*shakeAmount*2, (Math.random()-0.5)*shakeAmount*2);
+        ctx.translate(-offsetX, 0);
+        ctx.fillStyle = "#111"; ctx.beginPath();
+        terrain.forEach((p, i) => {
+            if(p.x > offsetX - 200 && p.x < offsetX + width + 200) {
+                if(i === 0) ctx.moveTo(p.x, p.y); else ctx.lineTo(p.x, p.y);
+            }
+        });
+        ctx.lineTo(offsetX + width + 1200, height + 1200); ctx.lineTo(offsetX - 1200, height + 1200); ctx.fill();
+        fuelDrops.forEach(f => {
+            if(!f.taken) {
+                ctx.fillStyle = "#e74c3c"; ctx.fillRect(f.x-25, f.y-35, 50, 40);
+                ctx.strokeStyle = "#000"; ctx.lineWidth = 3; ctx.strokeRect(f.x-25, f.y-35, 50, 40);
+            }
+        });
+        let mx = monster.x;
+        ctx.fillStyle = "rgba(0,0,0,0.97)";
+        ctx.beginPath(); ctx.arc(mx - 500, height/2, 1200, 0, 7); ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.beginPath(); ctx.arc(mx + 150, height/2 - 120, 80, 0, 7); ctx.arc(mx + 150, height/2 + 120, 80, 0, 7); ctx.fill();
+        ctx.fillStyle = "#000";
+        ctx.beginPath(); ctx.arc(mx + 180, height/2 - 120, 30, 0, 7); ctx.arc(mx + 180, height/2 + 120, 30, 0, 7); ctx.fill();
+        ctx.strokeStyle = "#000"; ctx.lineWidth = 15;
+        ctx.beginPath(); ctx.moveTo(levelGoal * 10, 0); ctx.lineTo(levelGoal * 10, height); ctx.stroke();
+        ctx.fillStyle = "#3498db";
+        ctx.beginPath(); ctx.arc(player.x, player.y, player.rad, 0, 7); ctx.fill();
+        ctx.strokeStyle = "#000"; ctx.lineWidth = 3; ctx.stroke();
+        ctx.restore();
+    }
+
+    function nextLevel() { curLvl++; startGame(); }
+    function loop() { update(); draw(); requestAnimationFrame(loop); }
+    init(); loop();
+    window.onresize = () => { width = canvas.width = window.innerWidth; height = canvas.height = window.innerHeight; };
+})();
+</script>
+</body>
+</html>
